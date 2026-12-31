@@ -73,3 +73,17 @@ def take_device_job():
 def finish_device_job(job_id: int, result: str):
     with _connect() as con:
         con.execute("UPDATE device_jobs SET status='completed', result=? WHERE id=?", (result[:1000], job_id))
+
+
+def update_task(task_id: int, status: str, result: str = "", trace=None):
+    allowed = {"queued", "planning", "running", "verifying", "completed", "failed"}
+    if status not in allowed:
+        raise ValueError("Invalid task status")
+    with _connect() as con:
+        con.execute(
+            "UPDATE tasks SET status=?, result=?, trace=? WHERE id=?",
+            (status, result, json.dumps(trace or [], ensure_ascii=False), task_id),
+        )
+        row = con.execute("SELECT id FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not row:
+            raise ValueError("Task not found")
