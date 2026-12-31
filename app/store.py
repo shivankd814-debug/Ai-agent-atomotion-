@@ -13,6 +13,7 @@ def _connect():
 
 def init_db():
     with _connect() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, fact TEXT NOT NULL)""")
         con.execute("""CREATE TABLE IF NOT EXISTS tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at TEXT NOT NULL,
@@ -22,6 +23,18 @@ def init_db():
             result TEXT,
             trace TEXT
         )""")
+
+def remember(fact: str):
+    with _connect() as con:
+        con.execute("INSERT INTO memories(created_at,fact) VALUES(?,?)", (datetime.now(timezone.utc).isoformat(), fact[:1000]))
+
+def recall_memories(query: str = "", limit: int = 8):
+    with _connect() as con:
+        if query.strip():
+            rows=con.execute("SELECT fact,created_at FROM memories WHERE fact LIKE ? ORDER BY id DESC LIMIT ?", ("%"+query[:100]+"%",limit)).fetchall()
+        else:
+            rows=con.execute("SELECT fact,created_at FROM memories ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
 
 def save_task(task: str, provider: str, status: str, result: str = "", trace=None) -> int:
     with _connect() as con:
