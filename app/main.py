@@ -8,7 +8,7 @@ from .config import get_settings
 from .providers import PROVIDERS, ProviderError, provider_status
 from .agents import run_multi_agent
 from .device import interpret_command, dispatch_device_command
-from .store import init_db, save_task, recent_tasks, take_device_job, finish_device_job
+from .store import init_db, save_task, update_task, recent_tasks, take_device_job, finish_device_job
 
 BASE = Path(__file__).resolve().parent.parent
 app = FastAPI(title="SHIVANK AI", version="0.2.0", description="Voice-first mobile + desktop personal AI operator")
@@ -105,16 +105,20 @@ async def run(req: RunRequest):
     if not order:
         raise HTTPException(503, "No AI provider configured. Add at least one key to server environment secrets.")
     errors = []
+    task_id = save_task(task, provider, "queued", "Task accepted; waiting for model execution.", [])
+    update_task(task_id, "planning", "Preparing bounded tool-calling run.", [])
     for selected in order:
         try:
+            update_task(task_id, "running", f"Executing with {selected}.", [])
             result, trace = await run_multi_agent(task, selected)
+            update_task(task_id, "verifying", "Checking that the agent returned a final result.", trace)
             if provider == "auto" and selected != "gemini":
                 trace.insert(0, {"agent": "Provider Fallback", "status": "completed", "output": f"Used {selected} after earlier provider was unavailable or failed."})
-            task_id = save_task(task, selected, "completed", result, trace)
+            update_task(task_id, "completed", result, trace)
             return {"id": task_id, "status": "completed", "provider_used": selected, "result": result, "trace": trace}
         except ProviderError as exc:
             errors.append(f"{selected}: {str(exc)[:160]}")
             if provider != "auto":
                 break
-    save_task(task, provider, "failed", "; ".join(errors), [])
+    update_task(task_id, "failed", "; ".join(errors), [])
     raise HTTPException(502, "All selected AI providers failed: " + "; ".join(errors))
